@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { handleCellKeydown } from "../lib/cell-keyboard";
+
   const columns = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
   const rowCount = 100;
 
@@ -23,15 +25,22 @@
           <th scope="row" class:active={activeRow === row}>{row}</th>
           {#each columns as column}
             <td>
-              <input
+              <textarea
                 aria-label={column + row}
                 autocomplete="off"
                 spellcheck="false"
+                rows={1}
+                wrap="off"
+                oninput={({ currentTarget }) => {
+                  const lineCount = currentTarget.value.split("\n").length;
+                  currentTarget.closest("td")?.style.setProperty("--cell-lines", String(lineCount));
+                }}
+                onkeydown={handleCellKeydown}
                 onfocus={() => {
                   activeColumn = column;
                   activeRow = row;
                 }}
-              />
+              ></textarea>
             </td>
           {/each}
         </tr>
@@ -53,6 +62,8 @@
   }
 
   table {
+    --cell-line-height: 20px;
+    --cell-padding-block: 4.5px;
     border-spacing: 0;
     min-width: 100%;
   }
@@ -93,21 +104,31 @@
     color: #174ea6;
   }
 
-  input {
+  td {
+    position: relative;
+    min-width: 112px;
+    height: calc(var(--cell-lines, 1) * var(--cell-line-height) + 2 * var(--cell-padding-block));
+    background: white;
+  }
+
+  textarea {
+    position: absolute;
+    inset: 0;
     display: block;
     box-sizing: border-box;
     width: 100%;
-    min-width: 112px;
-    height: 29px;
-    padding: 0 7px;
+    height: 100%;
+    padding: var(--cell-padding-block) 7px;
     border: 0;
     border-radius: 0;
+    overflow: hidden;
+    resize: none;
     background: white;
     color: #17212e;
-    font: 14px system-ui, sans-serif;
+    font: 14px/var(--cell-line-height) system-ui, sans-serif;
   }
 
-  input:focus {
+  textarea:focus {
     outline: 2px solid #2563eb;
     outline-offset: -2px;
   }
