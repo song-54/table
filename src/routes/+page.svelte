@@ -1,20 +1,112 @@
 <script lang="ts">
   import { handleCellKeydown } from "../lib/cell-keyboard";
+  import { selectionBounds, startDrag, type Cell } from "../lib/cell-selection";
 
   const columns = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
   const rowCount = 100;
 
-  let activeColumn = $state("");
-  let activeRow = $state(0);
+  let viewport: HTMLElement;
+  let table: HTMLTableElement;
+  let overlay: HTMLDivElement;
+  let selection = $state.raw<{ anchor: Cell; end: Cell } | null>(null);
+  let editing = $state(false);
+  let originalValue = "";
+
+  let range = $derived.by(() => {
+    if (!selection) return null;
+    const { anchor, end } = selection;
+    const a = anchor.closest("tr")!.rowIndex;
+    const b = end.closest("tr")!.rowIndex;
+    return {
+      top: Math.min(a, b), bottom: Math.max(a, b),
+      left: Math.min(anchor.cellIndex, end.cellIndex),
+      right: Math.max(anchor.cellIndex, end.cellIndex),
+    };
+  });
+
+  function positionOverlay() {
+    if (!selection) return;
+    const { anchor, end } = selection;
+    const bounds = selectionBounds(anchor, end);
+    const origin = viewport.getBoundingClientRect();
+    overlay.style.left = `${bounds.left - origin.left + viewport.scrollLeft}px`;
+    overlay.style.top = `${bounds.top - origin.top + viewport.scrollTop}px`;
+    overlay.style.width = `${bounds.width}px`;
+    overlay.style.height = `${bounds.height}px`;
+  }
+
+  $effect(positionOverlay);
+
+  $effect(() => {
+    const observer = new ResizeObserver(positionOverlay);
+    observer.observe(table);
+    return () => observer.disconnect();
+  });
+
+  function select(editor: HTMLTextAreaElement) {
+    const anchor = editor.closest("td")!;
+    editing = false;
+    selection = { anchor, end: anchor };
+    originalValue = editor.value;
+    // Let typing (including IME input) replace the selected cell's contents.
+    editor.select();
+  }
+
+  function pointerDown(event: PointerEvent) {
+    if (!event.isPrimary || event.button !== 0) return;
+    const anchor = (event.target as Element).closest("td");
+    if (!anchor || (editing && selection?.anchor === anchor)) return;
+    event.preventDefault();
+    const editor = anchor.querySelector("textarea")!;
+    if (document.activeElement === editor) select(editor);
+    else editor.focus({ preventScroll: true });
+    startDrag(event, viewport, anchor, (end) => {
+      if (selection?.anchor === anchor && selection.end !== end) selection = { anchor, end };
+    });
+  }
+
+  function beginEdit(editor: HTMLTextAreaElement, placeCursor = false) {
+    if (editing) return;
+    const anchor = editor.closest("td")!;
+    selection = { anchor, end: anchor };
+    editing = true;
+    if (placeCursor) editor.setSelectionRange(editor.value.length, editor.value.length);
+  }
+
+  function resizeCell(editor: HTMLTextAreaElement) {
+    const lineCount = editor.value.split("\n").length;
+    editor.closest("td")?.style.setProperty("--cell-lines", String(lineCount));
+  }
+
+  function keydown(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) {
+    if (event.isComposing || event.keyCode === 229) return;
+    const editor = event.currentTarget;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      if (editing) {
+        editor.value = originalValue;
+        resizeCell(editor);
+      }
+      select(editor);
+      return;
+    }
+    if (event.key === "F2") {
+      event.preventDefault();
+      beginEdit(editor, true);
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") beginEdit(editor);
+    handleCellKeydown(event, editing);
+  }
 </script>
 
-<main>
-  <table aria-label="스프레드시트">
+<main bind:this={viewport}>
+  <table bind:this={table} aria-label="스프레드시트" class:editing onpointerdown={pointerDown}>
     <thead>
       <tr>
         <th class="corner"></th>
-        {#each columns as column}
-          <th scope="col" class:active={activeColumn === column}>{column}</th>
+        {#each columns as column, i}
+          <th scope="col" class:active={range && range.left <= i + 1 && i + 1 <= range.right}>{column}</th>
         {/each}
       </tr>
     </thead>
@@ -22,7 +114,7 @@
       {#each Array(rowCount) as _, index}
         {@const row = index + 1}
         <tr>
-          <th scope="row" class:active={activeRow === row}>{row}</th>
+          <th scope="row" class:active={range && range.top <= row && row <= range.bottom}>{row}</th>
           {#each columns as column}
             <td>
               <textarea
@@ -31,15 +123,11 @@
                 spellcheck="false"
                 rows={1}
                 wrap="off"
-                oninput={({ currentTarget }) => {
-                  const lineCount = currentTarget.value.split("\n").length;
-                  currentTarget.closest("td")?.style.setProperty("--cell-lines", String(lineCount));
-                }}
-                onkeydown={handleCellKeydown}
-                onfocus={() => {
-                  activeColumn = column;
-                  activeRow = row;
-                }}
+                onbeforeinput={({ currentTarget }) => beginEdit(currentTarget)}
+                oninput={({ currentTarget }) => resizeCell(currentTarget)}
+                onkeydown={keydown}
+                onfocus={({ currentTarget }) => select(currentTarget)}
+                ondblclick={({ currentTarget }) => beginEdit(currentTarget, true)}
               ></textarea>
             </td>
           {/each}
@@ -47,6 +135,7 @@
       {/each}
     </tbody>
   </table>
+  <div bind:this={overlay} class="selection-overlay" aria-hidden="true"></div>
 </main>
 
 <style>
@@ -56,6 +145,7 @@
   }
 
   main {
+    position: relative;
     height: 100dvh;
     overflow: auto;
     scroll-padding: 32px 0 0 48px;
@@ -126,10 +216,36 @@
     background: white;
     color: #17212e;
     font: 14px/var(--cell-line-height) system-ui, sans-serif;
+    outline: none;
+    cursor: cell;
+    caret-color: transparent;
+    touch-action: none;
   }
 
-  textarea:focus {
-    outline: 2px solid #2563eb;
-    outline-offset: -2px;
+  table:not(.editing) textarea::selection {
+    background: transparent;
+    color: inherit;
+  }
+
+  .editing textarea:focus {
+    cursor: text;
+    caret-color: auto;
+    touch-action: auto;
+  }
+
+  .selection-overlay {
+    position: absolute;
+    pointer-events: none;
+    box-sizing: border-box;
+    border: 2px solid #2563eb;
+    background: rgb(37 99 235 / 10%);
+  }
+
+  table:not(:focus-within) + .selection-overlay {
+    display: none;
+  }
+
+  .editing + .selection-overlay {
+    background: transparent;
   }
 </style>

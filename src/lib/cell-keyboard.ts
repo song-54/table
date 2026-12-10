@@ -1,6 +1,6 @@
 type CellKeydownEvent = KeyboardEvent & { currentTarget: HTMLTextAreaElement };
 
-export function handleCellKeydown(event: CellKeydownEvent) {
+export function handleCellKeydown(event: CellKeydownEvent, editing: boolean) {
   if (event.isComposing || event.keyCode === 229) return;
 
   const { currentTarget: editor, key, ctrlKey, altKey, metaKey, shiftKey } = event;
@@ -25,11 +25,11 @@ export function handleCellKeydown(event: CellKeydownEvent) {
       rowOffset = 1;
       break;
     case "ArrowLeft":
-      if (editor.selectionEnd !== 0) return;
+      if (editing && editor.selectionEnd !== 0) return;
       columnOffset = -1;
       break;
     case "ArrowRight":
-      if (editor.selectionStart !== editor.value.length) return;
+      if (editing && editor.selectionStart !== editor.value.length) return;
       columnOffset = 1;
       break;
     case "Tab":
