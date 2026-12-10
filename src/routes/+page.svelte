@@ -1,17 +1,27 @@
 <script lang="ts">
   import { parseCells, serializeCells } from "../lib/cell-clipboard";
+  import { CellHistory, type CellChange, type CellRange } from "../lib/cell-history";
   import { handleCellKeydown } from "../lib/cell-keyboard";
   import { selectionBounds, startDrag, type Cell } from "../lib/cell-selection";
 
   const columns = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
   const rowCount = 100;
+  const history = new CellHistory();
 
   let viewport: HTMLElement;
   let table: HTMLTableElement;
   let overlay: HTMLDivElement;
   let selection = $state.raw<{ anchor: Cell; end: Cell } | null>(null);
-  let editing = $state(false);
-  let originalValue = "";
+  let editing = $state.raw<{
+    editor: HTMLTextAreaElement;
+    before: string;
+    canUndo: boolean;
+    canRedo: boolean;
+  } | null>(null);
+
+  function positionOf(cell: Cell) {
+    return { row: cell.closest("tr")!.rowIndex, column: cell.cellIndex };
+  }
 
   let range = $derived.by(() => {
     if (!selection) return null;
@@ -46,9 +56,7 @@
 
   function select(editor: HTMLTextAreaElement) {
     const anchor = editor.closest("td")!;
-    editing = false;
     selection = { anchor, end: anchor };
-    originalValue = editor.value;
     // Let typing (including IME input) replace the selected cell's contents.
     editor.select();
   }
@@ -70,8 +78,46 @@
     if (editing) return;
     const anchor = editor.closest("td")!;
     selection = { anchor, end: anchor };
-    editing = true;
+    editing = { editor, before: editor.value, canUndo: false, canRedo: false };
     if (placeCursor) editor.setSelectionRange(editor.value.length, editor.value.length);
+  }
+
+  function finishEdit(editor: HTMLTextAreaElement) {
+    if (editing?.editor !== editor) return;
+    const { before } = editing;
+    const after = editor.value;
+    editing = null;
+    if (before === after) return;
+    const position = positionOf(editor.closest("td")!);
+    history.record({
+      changes: [{ ...position, before, after }],
+      range: { anchor: position, end: position },
+    });
+  }
+
+  function beforeInput(event: InputEvent & { currentTarget: HTMLTextAreaElement }) {
+    const editor = event.currentTarget;
+    if (event.inputType === "historyUndo" || event.inputType === "historyRedo") {
+      // The browser can still hold text edits from earlier sessions in this cell.
+      const allowed = event.inputType === "historyUndo" ? editing?.canUndo : editing?.canRedo;
+      if (editing?.editor !== editor || !allowed) event.preventDefault();
+      return;
+    }
+    beginEdit(editor);
+  }
+
+  function onInput(event: Event & { currentTarget: HTMLTextAreaElement }) {
+    const editor = event.currentTarget;
+    const inputType = event instanceof InputEvent ? event.inputType : undefined;
+    resizeCell(editor);
+    if (editing?.editor !== editor) return;
+    if (inputType === "historyUndo") {
+      editing.canUndo = editor.value !== editing.before;
+      editing.canRedo = true;
+    } else {
+      editing.canUndo = true;
+      if (inputType !== "historyRedo") editing.canRedo = false;
+    }
   }
 
   function resizeCell(editor: HTMLTextAreaElement) {
@@ -83,16 +129,41 @@
     return table.rows[row].cells[column].querySelector("textarea")!;
   }
 
+  function setCellValue(editor: HTMLTextAreaElement, value: string) {
+    editor.value = value;
+    resizeCell(editor);
+  }
+
+  function changeCell(row: number, column: number, after: string, changes: CellChange[]) {
+    const editor = editorAt(row, column);
+    const before = editor.value;
+    if (before === after) return;
+    setCellValue(editor, after);
+    changes.push({ row, column, before, after });
+  }
+
+  function selectRange({ anchor, end }: CellRange, preventScroll = false) {
+    const first = editorAt(anchor.row, anchor.column);
+    if (document.activeElement === first) select(first);
+    else first.focus({ preventScroll });
+    selection = {
+      anchor: table.rows[anchor.row].cells[anchor.column],
+      end: table.rows[end.row].cells[end.column],
+    };
+  }
+
   function clearCells() {
-    if (!range) return;
+    if (!range || !selection) return;
+    const changes: CellChange[] = [];
     for (let r = range.top; r <= range.bottom; r++) {
       for (let c = range.left; c <= range.right; c++) {
-        const editor = editorAt(r, c);
-        editor.value = "";
-        resizeCell(editor);
+        changeCell(r, c, "", changes);
       }
     }
-    originalValue = "";
+    history.record({
+      changes,
+      range: { anchor: positionOf(selection.anchor), end: positionOf(selection.end) },
+    });
   }
 
   function copyOrCutCells(event: ClipboardEvent) {
@@ -116,29 +187,43 @@
     const { top, left } = range;
     const rows = parseCells(event.clipboardData.getData("text/plain"));
     const height = Math.min(rows.length, rowCount - top + 1);
+    const changes: CellChange[] = [];
     let width = 0;
     for (let r = 0; r < height; r++) {
       const count = Math.min(rows[r].length, columns.length - left + 1);
       width = Math.max(width, count);
       for (let c = 0; c < count; c++) {
-        const editor = editorAt(top + r, left + c);
-        editor.value = rows[r][c];
-        resizeCell(editor);
+        changeCell(top + r, left + c, rows[r][c], changes);
       }
     }
 
-    const first = editorAt(top, left);
-    if (document.activeElement === first) select(first);
-    else first.focus({ preventScroll: true });
-    selection = {
-      anchor: table.rows[top].cells[left],
-      end: table.rows[top + height - 1].cells[left + width - 1],
+    const pastedRange = {
+      anchor: { row: top, column: left },
+      end: { row: top + height - 1, column: left + width - 1 },
     };
+    history.record({ changes, range: pastedRange });
+    selectRange(pastedRange, true);
+  }
+
+  function replayHistory(redo: boolean) {
+    const action = redo ? history.redo() : history.undo();
+    if (!action) return;
+    for (const { row, column, before, after } of action.changes) {
+      setCellValue(editorAt(row, column), redo ? after : before);
+    }
+    selectRange(action.range);
   }
 
   function keydown(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) {
     if (event.isComposing || event.keyCode === 229) return;
     const editor = event.currentTarget;
+    if (!event.altKey && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+      if (!editing) {
+        event.preventDefault();
+        replayHistory(event.shiftKey);
+      }
+      return;
+    }
     if (!editing && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
         (event.key === "Delete" || event.key === "Backspace")) {
       event.preventDefault();
@@ -148,8 +233,8 @@
     if (event.key === "Escape") {
       event.preventDefault();
       if (editing) {
-        editor.value = originalValue;
-        resizeCell(editor);
+        setCellValue(editor, editing.before);
+        editing = null;
       }
       select(editor);
       return;
@@ -160,7 +245,12 @@
       return;
     }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") beginEdit(editor);
-    handleCellKeydown(event, editing);
+    handleCellKeydown(event, editing !== null);
+    // At the table edge, Enter and Tab can finish editing without moving focus.
+    if (editing && event.defaultPrevented && (event.key === "Enter" || event.key === "Tab")) {
+      finishEdit(editor);
+      select(editor);
+    }
   }
 </script>
 
@@ -195,10 +285,11 @@
                 spellcheck="false"
                 rows={1}
                 wrap="off"
-                onbeforeinput={({ currentTarget }) => beginEdit(currentTarget)}
-                oninput={({ currentTarget }) => resizeCell(currentTarget)}
+                onbeforeinput={beforeInput}
+                oninput={onInput}
                 onkeydown={keydown}
                 onfocus={({ currentTarget }) => select(currentTarget)}
+                onblur={({ currentTarget }) => finishEdit(currentTarget)}
                 ondblclick={({ currentTarget }) => beginEdit(currentTarget, true)}
               ></textarea>
             </td>
