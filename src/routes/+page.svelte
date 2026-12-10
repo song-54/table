@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { parseCells, serializeCells } from "../lib/cell-clipboard";
   import { handleCellKeydown } from "../lib/cell-keyboard";
   import { selectionBounds, startDrag, type Cell } from "../lib/cell-selection";
 
@@ -78,9 +79,72 @@
     editor.closest("td")?.style.setProperty("--cell-lines", String(lineCount));
   }
 
+  function editorAt(row: number, column: number) {
+    return table.rows[row].cells[column].querySelector("textarea")!;
+  }
+
+  function clearCells() {
+    if (!range) return;
+    for (let r = range.top; r <= range.bottom; r++) {
+      for (let c = range.left; c <= range.right; c++) {
+        const editor = editorAt(r, c);
+        editor.value = "";
+        resizeCell(editor);
+      }
+    }
+    originalValue = "";
+  }
+
+  function copyOrCutCells(event: ClipboardEvent) {
+    if (editing || !range || !event.clipboardData) return;
+    const rows: string[][] = [];
+    for (let r = range.top; r <= range.bottom; r++) {
+      const row: string[] = [];
+      for (let c = range.left; c <= range.right; c++) {
+        row.push(editorAt(r, c).value);
+      }
+      rows.push(row);
+    }
+    event.clipboardData.setData("text/plain", serializeCells(rows));
+    event.preventDefault();
+    if (event.type === "cut") clearCells();
+  }
+
+  function pasteCells(event: ClipboardEvent) {
+    if (editing || !range || !event.clipboardData?.types.includes("text/plain")) return;
+    event.preventDefault();
+    const { top, left } = range;
+    const rows = parseCells(event.clipboardData.getData("text/plain"));
+    const height = Math.min(rows.length, rowCount - top + 1);
+    let width = 0;
+    for (let r = 0; r < height; r++) {
+      const count = Math.min(rows[r].length, columns.length - left + 1);
+      width = Math.max(width, count);
+      for (let c = 0; c < count; c++) {
+        const editor = editorAt(top + r, left + c);
+        editor.value = rows[r][c];
+        resizeCell(editor);
+      }
+    }
+
+    const first = editorAt(top, left);
+    if (document.activeElement === first) select(first);
+    else first.focus({ preventScroll: true });
+    selection = {
+      anchor: table.rows[top].cells[left],
+      end: table.rows[top + height - 1].cells[left + width - 1],
+    };
+  }
+
   function keydown(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) {
     if (event.isComposing || event.keyCode === 229) return;
     const editor = event.currentTarget;
+    if (!editing && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+        (event.key === "Delete" || event.key === "Backspace")) {
+      event.preventDefault();
+      clearCells();
+      return;
+    }
     if (event.key === "Escape") {
       event.preventDefault();
       if (editing) {
@@ -101,7 +165,15 @@
 </script>
 
 <main bind:this={viewport}>
-  <table bind:this={table} aria-label="스프레드시트" class:editing onpointerdown={pointerDown}>
+  <table
+    bind:this={table}
+    aria-label="스프레드시트"
+    class:editing
+    onpointerdown={pointerDown}
+    oncopy={copyOrCutCells}
+    oncut={copyOrCutCells}
+    onpaste={pasteCells}
+  >
     <thead>
       <tr>
         <th class="corner"></th>

@@ -4,9 +4,9 @@ export function handleCellKeydown(event: CellKeydownEvent, editing: boolean) {
   if (event.isComposing || event.keyCode === 229) return;
 
   const { currentTarget: editor, key, ctrlKey, altKey, metaKey, shiftKey } = event;
-  if (altKey || metaKey || shiftKey) return;
+  if (altKey || shiftKey) return;
 
-  if (ctrlKey) {
+  if (ctrlKey || metaKey) {
     if (key.toLowerCase() === "a") {
       event.preventDefault();
       editor.select();
