@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { parseCells, serializeCells } from "../lib/cell-clipboard";
+  import CellCopyMenu from "../lib/CellCopyMenu.svelte";
+  import {
+    parseCells, serializeCells, serializeMarkdownCells, serializeWikiCells, writeClipboardText,
+  } from "../lib/cell-clipboard";
   import { CellHistory, type CellChange, type CellRange } from "../lib/cell-history";
   import { handleCellKeydown } from "../lib/cell-keyboard";
   import { selectionBounds, startDrag, type Cell } from "../lib/cell-selection";
@@ -12,6 +15,8 @@
   let table: HTMLTableElement;
   let overlay: HTMLDivElement;
   let selection = $state.raw<{ anchor: Cell; end: Cell } | null>(null);
+  let copyMenu = $state.raw<{ mode: "context" | "formats"; x: number; y: number; above: number } | null>(null);
+  let copyFailed = $state(false);
   let editing = $state.raw<{
     editor: HTMLTextAreaElement;
     before: string;
@@ -49,6 +54,12 @@
   $effect(positionOverlay);
 
   $effect(() => {
+    if (!copyFailed) return;
+    const timeout = window.setTimeout(() => { copyFailed = false; }, 4000);
+    return () => window.clearTimeout(timeout);
+  });
+
+  $effect(() => {
     const observer = new ResizeObserver(positionOverlay);
     observer.observe(table);
     return () => observer.disconnect();
@@ -62,9 +73,15 @@
   }
 
   function pointerDown(event: PointerEvent) {
-    if (!event.isPrimary || event.button !== 0) return;
+    if (!event.isPrimary) return;
     const anchor = (event.target as Element).closest("td");
     if (!anchor || (editing && selection?.anchor === anchor)) return;
+    if (event.button === 2) {
+      // Keep the active range until contextmenu decides which cells to use.
+      event.preventDefault();
+      return;
+    }
+    if (event.button !== 0) return;
     event.preventDefault();
     const editor = anchor.querySelector("textarea")!;
     if (document.activeElement === editor) select(editor);
@@ -166,8 +183,8 @@
     });
   }
 
-  function copyOrCutCells(event: ClipboardEvent) {
-    if (editing || !range || !event.clipboardData) return;
+  function selectedCells() {
+    if (!range) return null;
     const rows: string[][] = [];
     for (let r = range.top; r <= range.bottom; r++) {
       const row: string[] = [];
@@ -176,9 +193,52 @@
       }
       rows.push(row);
     }
+    return rows;
+  }
+
+  function copyOrCutCells(event: ClipboardEvent) {
+    if (editing || !event.clipboardData) return;
+    const rows = selectedCells();
+    if (!rows) return;
     event.clipboardData.setData("text/plain", serializeCells(rows));
     event.preventDefault();
     if (event.type === "cut") clearCells();
+  }
+
+  function openContextMenu(event: MouseEvent) {
+    const cell = (event.target as Element).closest("td");
+    if (!cell || (editing && selection?.anchor === cell)) return;
+    event.preventDefault();
+    const position = positionOf(cell);
+    if (!range || position.row < range.top || position.row > range.bottom ||
+        position.column < range.left || position.column > range.right) {
+      selectRange({ anchor: position, end: position }, true);
+    }
+    copyFailed = false;
+    copyMenu = { mode: "context", x: event.clientX, y: event.clientY, above: event.clientY };
+  }
+
+  function openFormatMenu() {
+    if (!selection) return;
+    const bounds = selectionBounds(selection.anchor, selection.end);
+    copyFailed = false;
+    copyMenu = { mode: "formats", x: bounds.left, y: bounds.top + bounds.height, above: bounds.top };
+  }
+
+  function closeCopyMenu() {
+    copyMenu = null;
+    const current = selection;
+    if (!current) return;
+    current.anchor.querySelector("textarea")?.focus({ preventScroll: true });
+    selection = current;
+  }
+
+  async function copyAs(format: "tsv" | "markdown" | "wiki") {
+    const rows = selectedCells();
+    closeCopyMenu();
+    if (!rows) return;
+    const serialize = { tsv: serializeCells, markdown: serializeMarkdownCells, wiki: serializeWikiCells };
+    copyFailed = !await writeClipboardText(serialize[format](rows));
   }
 
   function pasteCells(event: ClipboardEvent) {
@@ -215,7 +275,14 @@
   }
 
   function keydown(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) {
-    if (event.isComposing || event.keyCode === 229) return;
+    if (event.isComposing) return;
+    if (!editing && !event.altKey && (event.ctrlKey || event.metaKey) && event.shiftKey &&
+        (event.code === "KeyC" || event.key.toLowerCase() === "c")) {
+      event.preventDefault();
+      openFormatMenu();
+      return;
+    }
+    if (event.keyCode === 229) return;
     const editor = event.currentTarget;
     if (!event.altKey && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
       if (!editing) {
@@ -259,7 +326,9 @@
     bind:this={table}
     aria-label="스프레드시트"
     class:editing
+    class:menu-open={copyMenu !== null}
     onpointerdown={pointerDown}
+    oncontextmenu={openContextMenu}
     oncopy={copyOrCutCells}
     oncut={copyOrCutCells}
     onpaste={pasteCells}
@@ -300,6 +369,15 @@
   </table>
   <div bind:this={overlay} class="selection-overlay" aria-hidden="true"></div>
 </main>
+
+{#if copyMenu}
+  {#key copyMenu}
+    <CellCopyMenu anchor={copyMenu} oncopy={copyAs} onclose={closeCopyMenu} />
+  {/key}
+{/if}
+{#if copyFailed}
+  <p class="copy-failure" role="alert">클립보드에 복사할 수 없습니다.</p>
+{/if}
 
 <style>
   :global(body) {
@@ -352,7 +430,7 @@
     z-index: 2;
   }
 
-  table:focus-within th.active {
+  table:focus-within th.active, table.menu-open th.active {
     background: #dceaff;
     color: #174ea6;
   }
@@ -404,11 +482,24 @@
     background: rgb(37 99 235 / 10%);
   }
 
-  table:not(:focus-within) + .selection-overlay {
+  table:not(:focus-within):not(.menu-open) + .selection-overlay {
     display: none;
   }
 
   .editing + .selection-overlay {
     background: transparent;
+  }
+
+  .copy-failure {
+    position: fixed;
+    inset: auto 12px 12px auto;
+    z-index: 3;
+    margin: 0;
+    padding: 7px 10px;
+    border-radius: 4px;
+    background: #17212e;
+    color: white;
+    font-size: 14px;
+    pointer-events: none;
   }
 </style>
