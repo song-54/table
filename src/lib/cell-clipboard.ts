@@ -66,6 +66,70 @@ export async function writeClipboardText(text: string): Promise<boolean> {
 
 export function parseCells(text: string): string[][] {
   const input = text.replace(/\r\n?/g, "\n").replace(/\n$/, "");
+  if (!input.includes("|")) return parseTsv(input);
+  const lines = input.replace(/^\n+|\n+$/g, "").split("\n");
+  return parseMarkdownTable(lines) ?? parseWikiTable(lines) ?? parseTsv(input);
+}
+
+function splitPipeRow(line: string, separator: "|" | "||" = "|") {
+  line = line.replace(/^ +| +$/g, "");
+  if (line.startsWith("\t") || line.endsWith("\t")) return null;
+
+  const boundary = separator === "|" ? /\\[\\|]|\|/g : /\\[\\|]|\|\|/g;
+  const cells: string[] = [];
+  let start = 0;
+  for (const { 0: token, index } of line.matchAll(boundary)) {
+    if (token !== separator) continue;
+    cells.push(line.slice(start, index));
+    start = index + token.length;
+  }
+  if (!cells.length) return null;
+  const leadingPipe = cells[0] === "";
+  const trailingPipe = start === line.length;
+  if (leadingPipe) cells.shift();
+  if (!trailingPipe) cells.push(line.slice(start));
+  if (!cells.length) return null;
+  return { cells, bounded: leadingPipe && trailingPipe };
+}
+
+function parseMarkdownTable(lines: string[]): string[][] | null {
+  if (lines.length < 2) return null;
+  const header = splitPipeRow(lines[0]);
+  const divider = splitPipeRow(lines[1]);
+  if (!header || !divider || header.cells.length !== divider.cells.length ||
+      !divider.cells.every((cell) => /^:?-+:?$/.test(cell.trim()))) return null;
+
+  const decode = (cell: string) =>
+    cell.trim().replace(/\\([\\|])|<br\s*\/?>/gi, (_, escaped) => escaped ?? "\n");
+  const rows: string[][] = [];
+  for (const line of lines.slice(2)) {
+    const row = splitPipeRow(line);
+    if (!row || row.cells.length > header.cells.length) return null;
+    rows.push(header.cells.map((_, column) => decode(row.cells[column] ?? "")));
+  }
+
+  const headings = header.cells.map(decode);
+  if (!rows.length || headings.some((heading) => heading !== "")) rows.unshift(headings);
+  return rows;
+}
+
+function parseWikiTable(lines: string[]): string[][] | null {
+  const rows: string[][] = [];
+  for (const line of lines) {
+    // A tab directly between pipe-bounded cells is a TSV column separator.
+    if (/\|\t+\|/.test(line)) return null;
+    const header = splitPipeRow(line, "||");
+    const row = header?.bounded ? header : splitPipeRow(line);
+    if (!row?.bounded || (rows.length && row.cells.length !== rows[0].length)) return null;
+    rows.push(row.cells.map((cell) => cell.trim().replace(
+      /\\([\\|])|&#92;/g,
+      (_, escaped) => escaped === "|" ? "|" : escaped ? "\n" : "\\",
+    )));
+  }
+  return rows;
+}
+
+function parseTsv(input: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   // Only treat quotes as delimiters when they enclose an entire field.
