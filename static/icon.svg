@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="7" y="7" width="50" height="50" rx="6" fill="none" stroke="#898887" stroke-width="4" />
+  <!-- Equal row and column spacing forms a 3 × 3 grid of square cells. -->
+  <path fill="none" stroke="#898887" stroke-width="4"
+    d="M23.6667 7V57 M40.3333 7V40.3333 M7 23.6667H57 M7 40.3333H57" />
+  <!-- The upper, left, and right blue arms extend 1 / 1.618 of a cell from the crossing. -->
+  <!-- The stem curves into the bottom edge, which ends at the same x position as the upper right arm. -->
+  <path fill="none" stroke="#5DAFCE" stroke-width="4"
+    d="M40.3333 30.0326V53 A4 4 0 0 0 44.3333 57 H50.6341
+       M30.0326 40.3333H50.6341" />
+</svg>
