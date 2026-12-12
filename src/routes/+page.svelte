@@ -401,15 +401,15 @@
 
   th, td {
     padding: 0;
-    border-right: 1px solid #dfe3e8;
-    border-bottom: 1px solid #dfe3e8;
+    border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
   }
 
   th {
     position: sticky;
     z-index: 1;
-    background: #f5f7f9;
-    color: #526070;
+    background: var(--header-surface);
+    color: var(--muted-text);
     font-size: 13px;
     font-weight: 500;
     user-select: none;
@@ -431,15 +431,15 @@
   }
 
   table:focus-within th.active, table.menu-open th.active {
-    background: #dceaff;
-    color: #174ea6;
+    background: var(--highlight-surface);
+    color: var(--highlight-text);
   }
 
   td {
     position: relative;
     min-width: 112px;
     height: calc(var(--cell-lines, 1) * var(--cell-line-height) + 2 * var(--cell-padding-block));
-    background: white;
+    background: var(--surface);
   }
 
   textarea {
@@ -454,8 +454,8 @@
     border-radius: 0;
     overflow: hidden;
     resize: none;
-    background: white;
-    color: #17212e;
+    background: var(--surface);
+    color: var(--text);
     font: 14px/var(--cell-line-height) system-ui, sans-serif;
     outline: none;
     cursor: cell;
@@ -478,8 +478,8 @@
     position: absolute;
     pointer-events: none;
     box-sizing: border-box;
-    border: 2px solid #2563eb;
-    background: rgb(37 99 235 / 10%);
+    border: 2px solid var(--selection-border);
+    background: var(--selection-fill);
   }
 
   table:not(:focus-within):not(.menu-open) + .selection-overlay {
@@ -497,8 +497,8 @@
     margin: 0;
     padding: 7px 10px;
     border-radius: 4px;
-    background: #17212e;
-    color: white;
+    background: var(--toast-surface);
+    color: var(--toast-text);
     font-size: 14px;
     pointer-events: none;
   }

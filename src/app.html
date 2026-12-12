@@ -5,6 +5,45 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" type="image/svg+xml" href="%sveltekit.assets%/icon.svg" />
     <title>스프레드시트</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --surface: #fff;
+        --text: #17212e;
+        --muted-text: #526070;
+        --border: #dfe3e8;
+        --header-surface: #f5f7f9;
+        --highlight-surface: #dceaff;
+        --highlight-text: #174ea6;
+        --selection-border: #2563eb;
+        --selection-fill: rgb(37 99 235 / 10%);
+        --menu-surface: #fff;
+        --menu-shadow: 0 5px 16px rgb(23 33 46 / 16%);
+        --toast-surface: #17212e;
+        --toast-text: #fff;
+        background: var(--surface);
+        color: var(--text);
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          color-scheme: dark;
+          --surface: #15191f;
+          --text: #e7edf4;
+          --muted-text: #aab7c7;
+          --border: #3a4553;
+          --header-surface: #202730;
+          --highlight-surface: #294469;
+          --highlight-text: #afcfff;
+          --selection-border: #78aaff;
+          --selection-fill: rgb(120 170 255 / 16%);
+          --menu-surface: #202730;
+          --menu-shadow: 0 5px 16px rgb(0 0 0 / 45%);
+          --toast-surface: #303c4b;
+          --toast-text: #f0f4f8;
+        }
+      }
+    </style>
     %sveltekit.head%
   </head>
   <body data-sveltekit-preload-data="hover">

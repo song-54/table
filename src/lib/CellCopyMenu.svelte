@@ -174,10 +174,10 @@
     max-block-size: calc(100vh - 12px);
     overflow: auto;
     padding: 4px;
-    border: 1px solid #dfe3e8;
+    border: 1px solid var(--border);
     border-radius: 6px;
-    background: white;
-    box-shadow: 0 5px 16px rgb(23 33 46 / 16%);
+    background: var(--menu-surface);
+    box-shadow: var(--menu-shadow);
   }
 
   button {
@@ -191,7 +191,7 @@
     border: 0;
     border-radius: 3px;
     background: transparent;
-    color: #17212e;
+    color: var(--text);
     font: 14px system-ui, sans-serif;
     text-align: left;
     cursor: pointer;
@@ -200,12 +200,12 @@
   button:focus,
   button[aria-expanded="true"] {
     outline: 0;
-    background: #dceaff;
-    color: #174ea6;
+    background: var(--highlight-surface);
+    color: var(--highlight-text);
   }
 
   kbd, .chevron {
-    color: #526070;
+    color: var(--muted-text);
     font: 12px system-ui, sans-serif;
   }
 </style>
